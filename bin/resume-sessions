@@ -364,8 +364,8 @@ def norm(path):
         return path
 
 
-def worktrees(root, warn_timeout=True):
-    """Registered worktrees in Git's order, or an empty list on failure."""
+def worktrees(root, *, timeout_warning=None):
+    """Return registered worktrees in Git's order or [] on failure. Timeouts are silent by default."""
     try:
         result = subprocess.run(
             ["git", "-C", root, "worktree", "list", "--porcelain"],
@@ -374,8 +374,8 @@ def worktrees(root, warn_timeout=True):
         if result.returncode == 0:
             return [line[9:] for line in result.stdout.splitlines() if line.startswith("worktree ")]
     except subprocess.TimeoutExpired:
-        if warn_timeout:
-            warn("git worktree list timed out; using the supplied root only")
+        if timeout_warning:
+            warn(timeout_warning)
     except OSError:
         pass
     return []
@@ -383,7 +383,8 @@ def worktrees(root, warn_timeout=True):
 
 def repo_dirs(root):
     """The root plus every registered worktree, realpath'd."""
-    return {norm(root), *(norm(path) for path in worktrees(root))}
+    paths = worktrees(root, timeout_warning="git worktree list timed out; using the supplied root only")
+    return {norm(root), *(norm(path) for path in paths)}
 
 
 def repo_root():
@@ -403,13 +404,13 @@ def repo_root():
     if not current:
         # Bare repository containers and Git directories have no working tree,
         # but Git can still enumerate their registered worktrees.
-        paths = worktrees(".")
+        paths = worktrees(".", timeout_warning="git worktree list timed out")
         if paths:
             return paths[0]
         # Do not forward Git's stderr: it may contain sensitive paths or data.
         warn("could not determine repository root; check Git access or use -a for all sessions")
         return None
-    paths = worktrees(current, warn_timeout=False)
+    paths = worktrees(current)
     if paths:
         try:
             first = subprocess.run(
